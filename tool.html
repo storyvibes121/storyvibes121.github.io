@@ -1,0 +1,215 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Money Math Publisher - how it works</title><link rel="stylesheet" href="style.css">
+<style>pre{background:#f5f5f5;padding:14px;overflow-x:auto;font-size:13px;line-height:1.45;border-radius:6px}</style></head><body>
+<h1>The Money Math Publisher</h1>
+<p>An internal tool that uses YouTube API Services to manage only our own channel, <a href="https://www.youtube.com/@MoneyMath0-g2c">@MoneyMath0-g2c</a>. It is not offered to other users.</p>
+<h2>What it does each day</h2>
+<ol>
+<li>Pulls public economic data from FRED (Federal Reserve Bank of St. Louis).</li>
+<li>Writes a short, source-cited script and checks every number against the data.</li>
+<li>Renders a vertical video (data chart + narration + captions).</li>
+<li>Uploads it to our own channel with <code>videos.insert</code> (one video per day, about 1,600 quota units).</li>
+<li>Every 6 hours lists new comments on our own videos (<code>commentThreads.list</code>) and replies to real questions (<code>comments.insert</code>, max 20 per day).</li>
+<li>Reads our own channel analytics (YouTube Analytics API, <code>reports.query</code>) to learn which topics help viewers.</li>
+</ol>
+<h2>OAuth scopes</h2>
+<ul><li>https://www.googleapis.com/auth/youtube.upload</li><li>https://www.googleapis.com/auth/youtube.force-ssl</li><li>https://www.googleapis.com/auth/yt-analytics.readonly</li></ul>
+<p>Access was granted once by the channel owner and can be revoked at any time at <a href="https://myaccount.google.com/permissions">Google Account permissions</a>.</p>
+<h2>Data handling</h2>
+<p>Comment text is deleted from our database after 30 days; only comment IDs are kept to avoid replying twice. See our <a href="privacy.html">Privacy Policy</a>.</p>
+<h2>Complete upload and comments code (youtube.py)</h2>
+<pre>&quot;&quot;&quot;YouTube Data API + Analytics API: upload, comments, stats.&quot;&quot;&quot;
+from datetime import date, timedelta
+
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+
+from core.config import CFG, secret
+
+SCOPES = [
+    &quot;https://www.googleapis.com/auth/youtube.upload&quot;,
+    &quot;https://www.googleapis.com/auth/youtube.force-ssl&quot;,
+    &quot;https://www.googleapis.com/auth/yt-analytics.readonly&quot;,
+]
+
+
+def _creds():
+    return Credentials(
+        token=None,
+        refresh_token=secret(&quot;YT_REFRESH_TOKEN&quot;),
+        client_id=secret(&quot;YT_CLIENT_ID&quot;),
+        client_secret=secret(&quot;YT_CLIENT_SECRET&quot;),
+        token_uri=&quot;https://oauth2.googleapis.com/token&quot;,
+        scopes=SCOPES,
+    )
+
+
+def _yt():
+    return build(&quot;youtube&quot;, &quot;v3&quot;, credentials=_creds(), cache_discovery=False)
+
+
+def _analytics():
+    return build(&quot;youtubeAnalytics&quot;, &quot;v2&quot;, credentials=_creds(), cache_discovery=False)
+
+
+def upload(video_path: str, title: str, description: str, tags: list[str]) -&gt; str:
+    pub = CFG[&quot;publish&quot;]
+    body = {
+        &quot;snippet&quot;: {
+            &quot;title&quot;: title[:100],
+            &quot;description&quot;: description[:4900],
+            &quot;tags&quot;: tags[:15],
+            &quot;categoryId&quot;: pub[&quot;category_id&quot;],
+            &quot;defaultLanguage&quot;: CFG[&quot;channel&quot;][&quot;language&quot;],
+        },
+        &quot;status&quot;: {
+            &quot;privacyStatus&quot;: pub[&quot;privacy&quot;],
+            &quot;selfDeclaredMadeForKids&quot;: False,
+            &quot;containsSyntheticMedia&quot;: pub[&quot;contains_synthetic_media&quot;],
+        },
+    }
+    media = MediaFileUpload(video_path, mimetype=&quot;video/mp4&quot;, resumable=True)
+    req = _yt().videos().insert(part=&quot;snippet,status&quot;, body=body, media_body=media)
+    response = None
+    while response is None:
+        _, response = req.next_chunk()
+    return response[&quot;id&quot;]
+
+
+def my_channel_id() -&gt; str:
+    res = _yt().channels().list(part=&quot;id&quot;, mine=True).execute()
+    return res[&quot;items&quot;][0][&quot;id&quot;]
+
+
+def recent_comments(max_results: int = 50) -&gt; list[dict]:
+    yt = _yt()
+    res = yt.commentThreads().list(
+        part=&quot;snippet&quot;,
+        allThreadsRelatedToChannelId=my_channel_id(),
+        maxResults=max_results,
+        order=&quot;time&quot;,
+        textFormat=&quot;plainText&quot;,
+    ).execute()
+    out = []
+    for item in res.get(&quot;items&quot;, []):
+        top = item[&quot;snippet&quot;][&quot;topLevelComment&quot;]
+        s = top[&quot;snippet&quot;]
+        out.append({
+            &quot;comment_id&quot;: top[&quot;id&quot;],
+            &quot;video_id&quot;: s.get(&quot;videoId&quot;),
+            &quot;author&quot;: s.get(&quot;authorDisplayName&quot;),
+            &quot;text&quot;: s.get(&quot;textDisplay&quot;, &quot;&quot;),
+            &quot;reply_count&quot;: item[&quot;snippet&quot;].get(&quot;totalReplyCount&quot;, 0),
+        })
+    return out
+
+
+def reply(comment_id: str, text: str):
+    _yt().comments().insert(
+        part=&quot;snippet&quot;,
+        body={&quot;snippet&quot;: {&quot;parentId&quot;: comment_id, &quot;textOriginal&quot;: text}},
+    ).execute()
+
+
+def video_stats(video_id: str, published_on: str) -&gt; dict:
+    start = published_on[:10]
+    end = (date.today() - timedelta(days=1)).isoformat()
+    res = _analytics().reports().query(
+        ids=&quot;channel==MINE&quot;,
+        startDate=start,
+        endDate=max(start, end),
+        metrics=&quot;views,averageViewPercentage,averageViewDuration,likes,comments,subscribersGained,shares&quot;,
+        filters=f&quot;video=={video_id}&quot;,
+    ).execute()
+    headers = [h[&quot;name&quot;] for h in res.get(&quot;columnHeaders&quot;, [])]
+    rows = res.get(&quot;rows&quot;) or [[0] * len(headers)]
+    return dict(zip(headers, rows[0]))
+</pre>
+<h2>Daily pipeline (pipeline.py)</h2>
+<pre>&quot;&quot;&quot;Orchestrator. Usage:
+    python pipeline.py video        # research -&gt; write -&gt; review -&gt; produce -&gt; publish
+    python pipeline.py video --dry-run   # everything except publishing/sending
+    python pipeline.py comments     # reply to comments
+    python pipeline.py analytics    # collect stats + learn lessons
+&quot;&quot;&quot;
+import json
+import sys
+import traceback
+from datetime import datetime
+
+from agents import analyst, community, producer, researcher, reviewer, writer
+from core import memory, notify
+from core.config import CFG, is_paused
+
+
+def make_video(dry_run: bool = False):
+    story = researcher.run()
+    print(f&quot;Story: {story[&#x27;topic&#x27;]} | {story[&#x27;format&#x27;]}&quot;)
+
+    feedback, draft, review = None, None, None
+    for attempt in range(CFG[&quot;review&quot;][&quot;max_rewrites&quot;] + 1):
+        draft = writer.run(story, feedback, draft)
+        review = reviewer.review_script(draft, story)
+        print(f&quot;Attempt {attempt + 1}: score={review[&#x27;score&#x27;]} approved={review[&#x27;approved&#x27;]}&quot;)
+        if review[&quot;approved&quot;]:
+            break
+        feedback = &quot; | &quot;.join(review[&quot;problems&quot;])
+
+    script = writer.full_script(draft)
+    row = memory.save_video(title=draft[&quot;title&quot;], format=story[&quot;format&quot;], topic=story[&quot;topic&quot;],
+                            script=script, review_json=json.dumps(review), status=&quot;rejected&quot;)
+    if not review[&quot;approved&quot;]:
+        notify.send(f&quot;Today&#x27;s video was rejected after {CFG[&#x27;review&#x27;][&#x27;max_rewrites&#x27;] + 1} tries.\n&quot;
+                    f&quot;Topic: {story[&#x27;topic&#x27;]}\nProblems:\n- &quot; + &quot;\n- &quot;.join(review[&quot;problems&quot;]))
+        return
+
+    job = datetime.now().strftime(&quot;%Y%m%d-%H%M&quot;)
+    result = producer.run(draft, story, job)
+    problems = reviewer.review_video(result[&quot;video&quot;])
+    if problems:
+        memory.update_video(row, status=&quot;failed_render&quot;)
+        notify.send(&quot;Render check failed:\n- &quot; + &quot;\n- &quot;.join(problems))
+        return
+
+    if dry_run:
+        memory.update_video(row, status=&quot;dry_run&quot;)
+        print(f&quot;Dry run OK: {result[&#x27;video&#x27;]}&quot;)
+        notify.send_video(result[&quot;video&quot;], f&quot;[DRY RUN - not published]\n{draft[&#x27;title&#x27;]}\n\n{draft[&#x27;description&#x27;]}&quot;)
+        return
+
+    if CFG[&quot;publish&quot;][&quot;auto_publish&quot;]:
+        from core import youtube
+        yt_id = youtube.upload(result[&quot;video&quot;], draft[&quot;title&quot;], draft[&quot;description&quot;], draft[&quot;tags&quot;])
+        memory.update_video(row, status=&quot;published&quot;, youtube_id=yt_id)
+        notify.send(f&quot;Published: {draft[&#x27;title&#x27;]}\nhttps://youtube.com/shorts/{yt_id}&quot;)
+    else:
+        memory.update_video(row, status=&quot;sent_for_manual_upload&quot;)
+        notify.send_video(result[&quot;video&quot;], f&quot;{draft[&#x27;title&#x27;]}\n\n{draft[&#x27;description&#x27;]}\n\nTags: {&#x27;, &#x27;.join(draft[&#x27;tags&#x27;])}&quot;)
+
+
+def main():
+    if is_paused():
+        print(&quot;PAUSE file found. Nothing will run.&quot;)
+        return
+    task = sys.argv[1] if len(sys.argv) &gt; 1 else &quot;video&quot;
+    try:
+        if task == &quot;video&quot;:
+            make_video(dry_run=&quot;--dry-run&quot; in sys.argv)
+        elif task == &quot;comments&quot;:
+            community.run()
+        elif task == &quot;analytics&quot;:
+            analyst.run()
+        else:
+            raise SystemExit(f&quot;Unknown task: {task}&quot;)
+    except Exception:
+        err = traceback.format_exc()
+        print(err)
+        notify.send(f&quot;Task &#x27;{task}&#x27; crashed:\n{err[-1500:]}&quot;)
+        raise
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</pre>
+<footer><a href="index.html">Home</a> · <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms of Service</a></footer>
+</body></html>
