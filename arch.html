@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Architecture - The Money Math Publisher</title>
+<style>body{font-family:system-ui,Segoe UI,Roboto,sans-serif;margin:0;background:#fff}h1{font-size:22px;margin:18px 30px 4px}p{margin:0 30px 10px;color:#555}</style></head><body>
+<h1>The Money Math Publisher: architecture</h1><p>storyvibes121.github.io/arch.html · internal tool, manages only channel @MoneyMath0-g2c</p>
+<svg width="1240" height="520" viewBox="0 0 1240 520" font-family="system-ui,Segoe UI,Roboto,sans-serif" font-size="15">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+<g fill="none" stroke="#444" stroke-width="1.6">
+<rect x="30" y="40" width="230" height="90" rx="10"/><rect x="330" y="40" width="250" height="90" rx="10"/><rect x="650" y="40" width="250" height="90" rx="10"/><rect x="970" y="40" width="240" height="90" rx="10"/>
+<rect x="330" y="230" width="570" height="110" rx="10" stroke="#d93636" stroke-width="2.4"/>
+<rect x="30" y="400" width="230" height="90" rx="10"/><rect x="330" y="400" width="250" height="90" rx="10"/><rect x="650" y="400" width="250" height="90" rx="10"/><rect x="970" y="400" width="240" height="90" rx="10"/>
+<path d="M145 130V285H330" marker-end="url(#a)"/><path d="M455 130V230" marker-end="url(#a)"/><path d="M775 130V230" marker-end="url(#a)"/><path d="M900 285H1090V400" marker-end="url(#a)"/>
+<path d="M455 340V400" marker-end="url(#a)"/><path d="M775 340V400" marker-end="url(#a)"/><path d="M330 300H145V400" marker-end="url(#a)"/>
+</g>
+<g text-anchor="middle" fill="#111">
+<text x="145" y="78" font-weight="700">FRED public data</text><text x="145" y="102" fill="#555">economic series (free API)</text>
+<text x="455" y="78" font-weight="700">Claude API</text><text x="455" y="102" fill="#555">script writing + fact check</text>
+<text x="775" y="78" font-weight="700">ElevenLabs API</text><text x="775" y="102" fill="#555">narration voice</text>
+<text x="1090" y="78" font-weight="700">GitHub Secrets</text><text x="1090" y="102" fill="#555">OAuth refresh token (encrypted)</text>
+<text x="615" y="270" font-weight="700" font-size="17">The Money Math Publisher (Python, GitHub Actions)</text>
+<text x="615" y="296" fill="#555">daily job: research → script → quality check → render video (FFmpeg)</text>
+<text x="615" y="320" fill="#555">every 6h: comment replies · daily: analytics + 30-day data purge</text>
+<text x="145" y="438" font-weight="700">Private database</text><text x="145" y="462" fill="#555">own stats; comment text deleted after 30 days</text>
+<text x="455" y="438" font-weight="700">YouTube Data API v3</text><text x="455" y="462" fill="#555">videos.insert · commentThreads.list</text><text x="455" y="480" fill="#555">comments.insert</text>
+<text x="775" y="438" font-weight="700">YouTube Analytics API</text><text x="775" y="462" fill="#555">reports.query (own channel only)</text>
+<text x="1090" y="438" font-weight="700">Telegram alert</text><text x="1090" y="462" fill="#555">owner notified of errors</text>
+</g></svg></body></html>
